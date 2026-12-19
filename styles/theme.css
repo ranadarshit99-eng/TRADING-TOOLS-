@@ -117,6 +117,7 @@ html, body {
   margin: 0;
   padding: 0;
   min-height: 100%;
+  min-height: 100dvh;
   background: var(--bg-void);
   color: var(--text-primary);
   font-family: var(--font-sans);
@@ -124,16 +125,19 @@ html, body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  overflow-x: hidden;
+  -webkit-text-size-adjust: 100%;
+  overflow-x: clip;
 }
 
-button, input, select {
+button, input, select, a {
   font-family: inherit;
   color: inherit;
+  -webkit-tap-highlight-color: transparent;
 }
 
-button {
+button, a, [role="switch"], [role="option"] {
   cursor: pointer;
+  touch-action: manipulation;
 }
 
 /* Focus visibility */
@@ -284,10 +288,25 @@ input[type="number"] {
   width: 100%;
   max-width: 1120px;
   min-height: 100vh;
+  min-height: 100dvh;
   margin: 0 auto;
-  padding: 20px 24px 36px;
+  padding:
+    max(20px, env(safe-area-inset-top))
+    max(24px, env(safe-area-inset-right))
+    max(36px, env(safe-area-inset-bottom))
+    max(24px, env(safe-area-inset-left));
   display: flex;
   flex-direction: column;
+}
+
+@media (max-width: 640px) {
+  .app-shell {
+    padding:
+      max(14px, env(safe-area-inset-top))
+      max(14px, env(safe-area-inset-right))
+      max(28px, env(safe-area-inset-bottom))
+      max(14px, env(safe-area-inset-left));
+  }
 }
 
 .app-shell.wide-mode {

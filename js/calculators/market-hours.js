@@ -568,6 +568,7 @@
           </div>
         </div>
 
+        <div class="mh-swipe-hint" aria-hidden="true">← Swipe timeline to view all 24 hours →</div>
         <div class="mh-scroll-wrap">
           <div class="mh-timeline-board">
             <div class="mh-axis-row">

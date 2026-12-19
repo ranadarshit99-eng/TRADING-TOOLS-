@@ -84,9 +84,40 @@
     });
   }
 
-  // ---- Positioning Popovers cleanly within viewport ----
+  // ---- Positioning Popovers (desktop floating / mobile bottom sheet) ----
+  function isMobileSheet() {
+    return window.innerWidth <= 640;
+  }
+
+  function showSheetBackdrop() {
+    const bd = document.getElementById('sheet-backdrop');
+    if (bd && isMobileSheet()) {
+      bd.hidden = false;
+      document.body.style.overflow = 'hidden';
+    }
+  }
+
+  function hideSheetBackdrop() {
+    const bd = document.getElementById('sheet-backdrop');
+    if (bd) bd.hidden = true;
+    const modalBd = document.getElementById('docs-modal-backdrop');
+    if (!modalBd || modalBd.hidden) {
+      document.body.style.overflow = '';
+    }
+  }
+
   function positionPopover(popover, trigger, align = 'left') {
     popover.hidden = false;
+
+    if (isMobileSheet()) {
+      // Bottom-sheet layout controlled purely by CSS media query
+      popover.style.left = '';
+      popover.style.top = '';
+      showSheetBackdrop();
+      return;
+    }
+
+    hideSheetBackdrop();
     const tRect = trigger.getBoundingClientRect();
     const pRect = popover.getBoundingClientRect();
     const vw = window.innerWidth;
@@ -119,6 +150,7 @@
     const sb = document.getElementById('btn-switch-tool');
     if (sm && !sm.hidden) sm.hidden = true;
     if (sb) sb.setAttribute('aria-expanded', 'false');
+    hideSheetBackdrop();
   }
 
   // ---- Searchable Instrument Picker ----
@@ -184,7 +216,9 @@
     renderList('');
     input.oninput = () => renderList(input.value);
     positionPopover(pop, trigger, 'left');
-    requestAnimationFrame(() => input.focus());
+    if (!isMobileSheet()) {
+      requestAnimationFrame(() => input.focus());
+    }
   }
 
   // ---- Account Currency Picker ----
@@ -199,7 +233,7 @@
     openTrigger = trigger;
     trigger.setAttribute('aria-expanded', 'true');
 
-    const html = Object.values(window.TT.CURRENCIES).map((cur) => {
+    const html = `<div class="sheet-handle" aria-hidden="true"></div><div class="sheet-title">Account currency</div>` + Object.values(window.TT.CURRENCIES).map((cur) => {
       const sel = cur.code === currentCode ? ' is-selected' : '';
       return `
         <button type="button" class="cur-option${sel}" data-pick-cur="${escapeHtml(cur.code)}" role="option" aria-selected="${cur.code === currentCode ? 'true' : 'false'}">
@@ -234,7 +268,7 @@
     openTrigger = trigger;
     trigger.setAttribute('aria-expanded', 'true');
 
-    pop.innerHTML = options.map((opt) => {
+    pop.innerHTML = `<div class="sheet-handle" aria-hidden="true"></div><div class="sheet-title">Display timezone</div>` + options.map((opt) => {
       const sel = opt.tz === currentTz ? ' is-selected' : '';
       return `
         <button type="button" class="cur-option${sel}" data-pick-tz="${escapeHtml(opt.tz)}" role="option" aria-selected="${opt.tz === currentTz ? 'true' : 'false'}">
@@ -332,6 +366,12 @@
         return;
       }
 
+      // Close mobile bottom-sheet backdrop tap
+      if (e.target.id === 'sheet-backdrop') {
+        closePopovers();
+        return;
+      }
+
       // Close modal on backdrop click or close button
       if (e.target.id === 'docs-modal-backdrop' || e.target.closest('#docs-modal-close')) {
         closeDocsModal();
@@ -395,7 +435,7 @@
     });
     window.addEventListener('scroll', () => {
       hideTip();
-      if (openPopover && openTrigger) {
+      if (openPopover && openTrigger && !isMobileSheet()) {
         const align = openPopover.id === 'switch-tool-menu' || openPopover.id === 'tz-popover' ? 'right' : 'left';
         positionPopover(openPopover, openTrigger, align);
       }

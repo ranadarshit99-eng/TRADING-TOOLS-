@@ -2,9 +2,12 @@
 <html lang="en" class="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Trading Tools — Risk, Position Sizing &amp; Market Hours Suite</title>
-  <meta name="description" content="Precision 3D dark-mode trading calculators: Position Size, Pip Value, Risk/Reward, Margin, Profit/Loss, Drawdown Recovery, and Live Forex Market Hours." />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#04060b" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Trading Desk — Precision Risk &amp; Session Utility Suite</title>
+  <meta name="description" content="A 3D dark-mode precision trading utility suite with exact decimal math, live DST-aware global session timing, and mobile-first ergonomics." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -36,7 +39,6 @@
             <span>Switch tool</span>
             <svg class="chevron-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
           </button>
-          <div id="switch-tool-menu" class="popover-menu switch-tool-menu" role="listbox" aria-label="Switch trading tool" hidden></div>
         </div>
       </div>
     </header>
@@ -69,8 +71,15 @@
     </div>
   </div>
 
+  <!-- Mobile Bottom-Sheet Backdrop -->
+  <div id="sheet-backdrop" class="sheet-backdrop" hidden></div>
+
+  <!-- Shared Popover: Switch Tool Menu (top-level so z-index always beats backdrop) -->
+  <div id="switch-tool-menu" class="popover-menu switch-tool-menu" role="listbox" aria-label="Switch trading tool" hidden></div>
+
   <!-- Shared Popover: Searchable Instrument Picker -->
   <div id="instrument-popover" class="popover-menu instrument-popover" role="dialog" aria-label="Select instrument" hidden>
+    <div class="sheet-handle" aria-hidden="true"></div>
     <div class="picker-search-wrap">
       <svg class="picker-search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
       <input type="text" id="instrument-search-input" class="picker-search-input" placeholder="Search" autocomplete="off" spellcheck="false" />

@@ -1,6 +1,6 @@
 # Trading Tools
 
-A sleek, zero-build **3D dark-mode** suite of 7 precision trading calculators and live market utilities. Ready to deploy directly on **Vercel**, Netlify, GitHub Pages, or opened straight in any browser.
+A sleek, zero-build **3D dark-mode, mobile-first** suite of precision trading calculators and live market utilities. Includes a clean main landing page (`#/`), an organized workspace hub (`#/tools`), native-style mobile bottom sheets, and safe-area support. Ready to deploy directly on **Vercel**, Netlify, GitHub Pages, or opened straight in any browser.
 
 ## Included Tools
 1. **Position Size Calculator** — Exact BigInt decimal lot/coin sizing rounded strictly down to step size (`0.01` lots or crypto step), optional cross-currency rate input, custom index point value, and gold `0.01` pip convention toggle.
