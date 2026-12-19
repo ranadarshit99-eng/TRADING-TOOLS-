@@ -1,12 +1,12 @@
 /* ============================================================================
    js/fx.js — Canonical Currency Conversion Pair Resolver & Reference Estimates
+   Covers ALL 28 G8 pairs + exotic & account currencies (zero silent || 1 bugs)
    ============================================================================ */
 (function () {
   window.TT = window.TT || {};
 
-  // Approximate USD reference rates ONLY used as fallback estimates when a user
-  // leaves a required conversion rate blank (Position Size Calculator) or as
-  // labeled "Example rate" placeholders (always visibly tagged as estimate/example!).
+  // Approximate USD value per 1 unit of currency — ONLY used as fallback rough
+  // estimate when user leaves a required conversion rate blank (always tagged!).
   const APPROX_USD_PER_UNIT = {
     USD: 1,
     EUR: 1.085,
@@ -17,26 +17,44 @@
     CHF: 1 / 0.885,
     JPY: 1 / 153.5,
     INR: 1 / 84.5,
+    SGD: 1 / 1.342,
+    HKD: 1 / 7.775,
+    MXN: 1 / 20.35,
+    ZAR: 1 / 18.12,
+    TRY: 1 / 34.85,
+    SEK: 1 / 10.92,
+    NOK: 1 / 11.08,
+    CNH: 1 / 7.255,
   };
 
-  // Canonical market quoting order (base first) so we ask users for the familiar pair name
+  // Canonical market quoting order (base first) so we ask users for the familiar pair
   const PAIR_PRIORITY = [
     'EURUSD', 'GBPUSD', 'AUDUSD', 'NZDUSD',
-    'USDJPY', 'USDCHF', 'USDCAD', 'USDINR',
-    'EURGBP', 'EURJPY', 'EURCHF', 'EURCAD', 'EURAUD', 'EURNZD', 'EURINR',
-    'GBPJPY', 'GBPCHF', 'GBPCAD', 'GBPAUD', 'GBPNZD', 'GBPINR',
-    'AUDJPY', 'AUDCHF', 'AUDCAD', 'AUDNZD', 'AUDINR',
-    'NZDJPY', 'NZDCHF', 'NZDCAD',
-    'CADJPY', 'CADCHF',
-    'CHFJPY',
+    'USDJPY', 'USDCHF', 'USDCAD', 'USDINR', 'USDSGD', 'USDHKD', 'USDMXN', 'USDZAR', 'USDTRY', 'USDSEK', 'USDNOK', 'USDCNH',
+    'EURGBP', 'EURJPY', 'EURCHF', 'EURCAD', 'EURAUD', 'EURNZD', 'EURINR', 'EURSGD', 'EURTRY', 'EURSEK', 'EURNOK', 'EURMXN', 'EURZAR',
+    'GBPJPY', 'GBPCHF', 'GBPCAD', 'GBPAUD', 'GBPNZD', 'GBPINR', 'GBPSGD', 'GBPTRY',
+    'AUDJPY', 'AUDCHF', 'AUDCAD', 'AUDNZD', 'AUDINR', 'AUDSGD',
+    'NZDJPY', 'NZDCHF', 'NZDCAD', 'NZDINR', 'NZDSGD',
+    'CADJPY', 'CADCHF', 'CADINR', 'CADSGD',
+    'CHFJPY', 'CHFINR', 'CHFSGD',
+    'SGDJPY', 'SGDINR',
   ];
 
+  function rateDecimalsForQuote(quote) {
+    if (quote === 'JPY') return 3;
+    if (quote === 'MXN' || quote === 'ZAR' || quote === 'TRY' || quote === 'SEK' || quote === 'NOK' || quote === 'INR' || quote === 'CNH' || quote === 'HKD') {
+      return 4;
+    }
+    return 5;
+  }
+
   function getApproxPairRate(base, quote) {
-    const uBase = APPROX_USD_PER_UNIT[base] || 1;
-    const uQuote = APPROX_USD_PER_UNIT[quote] || 1;
+    const uBase = APPROX_USD_PER_UNIT[base];
+    const uQuote = APPROX_USD_PER_UNIT[quote];
+    if (uBase === undefined || uQuote === undefined) return NaN;
     const raw = uBase / uQuote;
-    if (quote === 'JPY' || quote === 'INR') return Number(raw.toFixed(3));
-    return Number(raw.toFixed(5));
+    const dec = rateDecimalsForQuote(quote);
+    return Number(raw.toFixed(dec));
   }
 
   function formatPairSlash(pair) {
@@ -45,25 +63,30 @@
 
   /**
    * Resolve how to convert 1 unit of `fromCurrency` into `toCurrency` (account currency).
-   * Returns:
-   *   { mode: 'identity' }
-   *   { mode: 'instrument', pair: instrument.symbol, op: 'div', label: '...' }
-   *   { mode: 'external', pair: 'EURUSD', slash: 'EUR/USD', op: 'mul' | 'div', estimateRate: number, decimals: number }
+   * - If `from === to`: mode 'identity' (rate = 1)
+   * - If `allowInstrumentPrice` & FX pair's base === accountCurrency: mode 'instrument' (divides by instrument price!)
+   * - Otherwise: mode 'external', naming the canonical pair and whether to multiply or divide!
    */
   function resolveConversion(fromCurrency, toCurrency, instrument, allowInstrumentPrice = false) {
     if (fromCurrency === toCurrency) {
-      return { mode: 'identity', op: 'mul', pair: null, rate: 1, estimateRate: 1 };
+      return { mode: 'identity', op: 'mul', pair: null, rate: 1, estimateRate: 1, decimals: 5 };
     }
 
-    // In Margin & Profit/Loss calculators, when account is in the instrument's BASE currency,
-    // dividing by the instrument's own price converts quote -> base directly!
-    if (allowInstrumentPrice && instrument && instrument.assetClass === 'forex' && instrument.base === toCurrency && instrument.quote === fromCurrency) {
+    if (
+      allowInstrumentPrice &&
+      instrument &&
+      instrument.assetClass === 'forex' &&
+      instrument.base === toCurrency &&
+      instrument.quote === fromCurrency
+    ) {
+      const approx = Number(instrument.exampleEntry) || getApproxPairRate(instrument.base, instrument.quote);
       return {
         mode: 'instrument',
         pair: instrument.symbol,
         slash: `${instrument.base}/${instrument.quote}`,
         op: 'div',
-        estimateRate: Number(instrument.exampleEntry) || getApproxPairRate(instrument.base, instrument.quote),
+        estimateRate: approx,
+        decimals: instrument.priceDecimals || rateDecimalsForQuote(instrument.quote),
       };
     }
 
@@ -76,12 +99,11 @@
     } else if (PAIR_PRIORITY.includes(inverse)) {
       pair = inverse; op = 'div'; pairBase = toCurrency; pairQuote = fromCurrency;
     } else {
-      // Fallback: prefer direct
       pair = direct; op = 'mul'; pairBase = fromCurrency; pairQuote = toCurrency;
     }
 
     const estimateRate = getApproxPairRate(pairBase, pairQuote);
-    const decimals = pairQuote === 'JPY' || pairQuote === 'INR' ? 3 : 5;
+    const decimals = rateDecimalsForQuote(pairQuote);
 
     return {
       mode: 'external',

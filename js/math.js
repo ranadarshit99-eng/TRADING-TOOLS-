@@ -119,7 +119,6 @@
     return { coef: da.coef * db.coef, scale: da.scale + db.scale };
   }
 
-  // Exact string helpers
   function exactSub(a, b) {
     const r = subDec(a, b);
     return r ? decToString(r, true) : '';
@@ -141,11 +140,21 @@
     return r ? decToString(r, true) : '';
   }
 
+  // Exact decimal subtraction formatted to at least `minDec` decimals (e.g. "0.00200")
+  function exactFixedSub(a, b, minDec = 0) {
+    const r = subDec(a, b);
+    if (!r) return '';
+    const trimmed = decToString(r, true);
+    const actualDec = countDecimals(trimmed);
+    if (actualDec >= minDec) return trimmed;
+    const num = Number(trimmed);
+    return Number.isFinite(num) ? num.toFixed(minDec) : trimmed;
+  }
+
   function exactDivNumber(a, b) {
     const da = parseDec(a);
     const db = parseDec(b);
     if (!da || !db || db.coef === 0n) return NaN;
-    // Scale to 18 extra digits for crisp conversion to JS Number
     const precision = 18;
     const shift = precision + db.scale - da.scale;
     const num = shift >= 0 ? da.coef * pow10(shift) : da.coef;
@@ -157,7 +166,6 @@
   /**
    * Floor exact non-negative ratio (numerator / denominator) to a multiple of `step`.
    * Zero floating-point error: uses exact BigInt rational division.
-   * Returns { value: number, text: string, steps: bigint }
    */
   function floorRatioToStep(numerator, denominator, step) {
     const dn = parseDec(numerator);
@@ -166,12 +174,10 @@
     if (!dn || !dd || !ds || dd.coef <= 0n || ds.coef <= 0n || dn.coef <= 0n) {
       return { value: 0, text: formatStep(0, step), steps: 0n };
     }
-    // Want floor( (dn.coef * 10^-dn.scale) / ((dd.coef * 10^-dd.scale) * (ds.coef * 10^-ds.scale)) )
-    // = floor( dn.coef * 10^(dd.scale + ds.scale - dn.scale) / (dd.coef * ds.coef) )
     const shift = dd.scale + ds.scale - dn.scale;
     const num = shift >= 0 ? dn.coef * pow10(shift) : dn.coef;
     const den = shift >= 0 ? dd.coef * ds.coef : dd.coef * ds.coef * pow10(-shift);
-    const steps = num / den; // BigInt truncates toward zero (positive => floor)
+    const steps = num / den;
     const valDec = { coef: steps * ds.coef, scale: ds.scale };
     const value = Number(decToString(valDec, true));
     return {
@@ -247,22 +253,38 @@
     });
   }
 
-  // Format money cleanly with symbol on negative values as "-$100.00" or "+$100.00"
+  /**
+   * Format money cleanly with symbol on negative values as "−$100.00" or "+$100.00".
+   * With `smartDecimals: true`, tiny values (< 1 unit, > 0) automatically show up to
+   * 4–6 significant decimals (so micro-lot pip values like $0.0651 or SHIB ticks stay truthful!).
+   */
   function formatMoney(amount, currencyCode = 'USD', opts = {}) {
     if (!Number.isFinite(amount)) return '—';
-    const { showPlus = false, decimals = null } = opts;
+    const { showPlus = false, decimals = null, smartDecimals = false } = opts;
     const cur = (window.TT.CURRENCIES && window.TT.CURRENCIES[currencyCode]) || { symbol: '$', decimals: 2 };
-    const dec = decimals !== null ? decimals : cur.decimals;
-    const zeroSafe = Math.abs(amount) < Math.pow(10, -(dec + 2)) ? 0 : amount;
+    let dec = decimals !== null ? decimals : cur.decimals;
+    let maxDec = dec;
+    const abs = Math.abs(amount);
+
+    if (smartDecimals && decimals === null && abs > 0) {
+      if (abs < 0.0001) {
+        dec = 6; maxDec = 8;
+      } else if (abs < 0.01) {
+        dec = 4; maxDec = 6;
+      } else if (abs < 1) {
+        dec = Math.max(dec, 4); maxDec = 4;
+      }
+    }
+
+    const zeroSafe = abs < Math.pow(10, -(maxDec + 2)) ? 0 : amount;
     const sign = zeroSafe < 0 ? '−' : (showPlus && zeroSafe > 0 ? '+' : '');
     const formatted = Math.abs(zeroSafe).toLocaleString('en-US', {
       minimumFractionDigits: dec,
-      maximumFractionDigits: dec,
+      maximumFractionDigits: maxDec,
     });
     return `${sign}${cur.symbol}${formatted}`;
   }
 
-  // Exact string trimming for display of price deltas like "0.002"
   function trimDecimalString(str) {
     const plain = toPlainString(str);
     if (!plain) return '0';
@@ -270,7 +292,6 @@
     return plain.replace(/0+$/, '').replace(/\.$/, '') || '0';
   }
 
-  // Format a number without floating point noise up to maxDecimals
   function formatClean(n, maxDecimals = 4) {
     if (!Number.isFinite(n)) return '—';
     const rounded = Math.abs(n) < 1e-12 ? 0 : n;
@@ -278,6 +299,18 @@
       minimumFractionDigits: 0,
       maximumFractionDigits: maxDecimals,
     });
+  }
+
+  // Format pip/point counts cleanly (handles sub-pip crypto ticks & micro moves)
+  function formatPips(n) {
+    if (!Number.isFinite(n)) return '—';
+    const abs = Math.abs(n);
+    if (abs < 1e-9) return '0.0';
+    if (abs >= 1000) return n.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 1 });
+    if (Math.abs(n - Math.round(n * 10) / 10) < 1e-6) {
+      return n.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    }
+    return n.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 2 });
   }
 
   window.TT.math = {
@@ -288,6 +321,7 @@
     exactAbsSub,
     exactAdd,
     exactMul,
+    exactFixedSub,
     exactDivNumber,
     floorRatioToStep,
     ceilRatio,
@@ -300,5 +334,6 @@
     formatMoney,
     trimDecimalString,
     formatClean,
+    formatPips,
   };
 })();

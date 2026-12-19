@@ -1,11 +1,13 @@
 /* ============================================================================
    js/calculators/risk-reward.js — Tool 3: Risk/Reward Calculator
+   Exact decimal subtraction, unified pip/point/tick engine, 3-way Gold pip
+   conventions, full decimal preservation on flip, and exact handoff to Sizing.
    ============================================================================ */
 (function () {
   window.TT = window.TT || {};
   window.TT.calculators = window.TT.calculators || {};
 
-  const { math, ui, getInstrument, renderInstrumentIcon } = window.TT;
+  const { math, ui, getInstrument, getPipConfig, renderInstrumentIcon } = window.TT;
 
   const DEFAULT_STATE = {
     symbol: 'EURUSD',
@@ -15,6 +17,7 @@
     target: '1.08900',
     isExample: true,
     activeRatioChip: '2',
+    pipSizeOverride: '',
   };
 
   let state = { ...DEFAULT_STATE };
@@ -23,30 +26,35 @@
     return window.TT.TOOLS.find((t) => t.id === 'risk-reward');
   }
 
+  function getEffectiveConfig(inst) {
+    return getPipConfig(inst, {
+      pipSizeOverride: state.pipSizeOverride ? Number(state.pipSizeOverride) : undefined,
+    });
+  }
+
   function loadExampleFor(symbol, direction = state.direction) {
     const inst = getInstrument(symbol);
-    state.symbol = symOrFallback(symbol);
+    state.symbol = inst.symbol;
     state.direction = direction;
+    state.pipSizeOverride = '';
     state.entry = inst.exampleEntry;
     const stopGap = math.exactAbsSub(inst.exampleEntry, inst.exampleStop);
     const targetGap = math.exactAbsSub(inst.exampleTarget, inst.exampleEntry);
+    const dec = Math.max(inst.priceDecimals, math.countDecimals(inst.exampleEntry), math.countDecimals(stopGap), math.countDecimals(targetGap));
     if (direction === 'buy') {
-      state.stop = Number(math.exactSub(inst.exampleEntry, stopGap)).toFixed(inst.priceDecimals);
-      state.target = Number(math.exactAdd(inst.exampleEntry, targetGap)).toFixed(inst.priceDecimals);
+      state.stop = Number(math.exactSub(inst.exampleEntry, stopGap)).toFixed(dec);
+      state.target = Number(math.exactAdd(inst.exampleEntry, targetGap)).toFixed(dec);
     } else {
-      state.stop = Number(math.exactAdd(inst.exampleEntry, stopGap)).toFixed(inst.priceDecimals);
-      state.target = Number(math.exactSub(inst.exampleEntry, targetGap)).toFixed(inst.priceDecimals);
+      state.stop = Number(math.exactAdd(inst.exampleEntry, stopGap)).toFixed(dec);
+      state.target = Number(math.exactSub(inst.exampleEntry, targetGap)).toFixed(dec);
     }
     state.isExample = true;
     state.activeRatioChip = '2';
   }
 
-  function symOrFallback(sym) {
-    return getInstrument(sym).symbol;
-  }
-
   function compute() {
     const inst = getInstrument(state.symbol);
+    const cfg = getEffectiveConfig(inst);
     const entry = math.parseInputNum(state.entry);
     const stop = math.parseInputNum(state.stop);
     const target = math.parseInputNum(state.target);
@@ -56,27 +64,19 @@
     }
 
     if (state.direction === 'buy') {
-      if (stop >= entry) {
-        return { valid: false, reason: 'For a Buy (long), the stop-loss must be below the entry price.' };
-      }
-      if (target <= entry) {
-        return { valid: false, reason: 'For a Buy (long), the take-profit must be above the entry price.' };
-      }
+      if (stop >= entry) return { valid: false, reason: 'For a Buy (long), the stop-loss must be below the entry price.' };
+      if (target <= entry) return { valid: false, reason: 'For a Buy (long), the take-profit must be above the entry price.' };
     } else {
-      if (stop <= entry) {
-        return { valid: false, reason: 'For a Sell (short), the stop-loss must be above the entry price.' };
-      }
-      if (target >= entry) {
-        return { valid: false, reason: 'For a Sell (short), the take-profit must be below the entry price.' };
-      }
+      if (stop <= entry) return { valid: false, reason: 'For a Sell (short), the stop-loss must be above the entry price.' };
+      if (target >= entry) return { valid: false, reason: 'For a Sell (short), the take-profit must be below the entry price.' };
     }
 
     const stopDistStr = math.exactAbsSub(state.entry, state.stop);
     const targetDistStr = math.exactAbsSub(state.target, state.entry);
     const stopDist = Number(stopDistStr);
     const targetDist = Number(targetDistStr);
-    const stopPips = math.exactDivNumber(stopDistStr, String(inst.pipSize));
-    const targetPips = math.exactDivNumber(targetDistStr, String(inst.pipSize));
+    const stopPips = math.exactDivNumber(stopDistStr, String(cfg.pipSize));
+    const targetPips = math.exactDivNumber(targetDistStr, String(cfg.pipSize));
     const ratio = math.exactDivNumber(targetDistStr, stopDistStr);
     const beWinRate = (stopDist / (stopDist + targetDist)) * 100;
     const riskSharePct = Math.max(8, Math.min(92, (stopDist / (stopDist + targetDist)) * 100));
@@ -84,6 +84,7 @@
     return {
       valid: true,
       inst,
+      cfg,
       stopDistStr,
       targetDistStr,
       stopPips,
@@ -95,19 +96,19 @@
       steps: [
         {
           label: 'Stop distance',
-          math: `|${state.entry} − ${state.stop}| = ${math.trimDecimalString(stopDistStr)} = ${math.formatNumber(stopPips, 1, 1)} pips`,
+          math: `|${state.entry} − ${state.stop}| = ${math.trimDecimalString(stopDistStr)} = ${math.formatPips(stopPips)} ${cfg.pipNoun}`,
         },
         {
           label: 'Target distance',
-          math: `|${state.target} − ${state.entry}| = ${math.trimDecimalString(targetDistStr)} = ${math.formatNumber(targetPips, 1, 1)} pips`,
+          math: `|${state.target} − ${state.entry}| = ${math.trimDecimalString(targetDistStr)} = ${math.formatPips(targetPips)} ${cfg.pipNoun}`,
         },
         {
           label: 'Ratio (1 : x)',
-          math: `${math.formatNumber(targetPips, 1, 1)} ÷ ${math.formatNumber(stopPips, 1, 1)} = 1 : ${math.formatRatioNumber(ratio)}`,
+          math: `${math.trimDecimalString(targetDistStr)} ÷ ${math.trimDecimalString(stopDistStr)} = 1 : ${math.formatRatioNumber(ratio)}`,
         },
         {
           label: 'Break-even win rate',
-          math: `${math.formatNumber(stopPips, 1, 1)} ÷ (${math.formatNumber(stopPips, 1, 1)} + ${math.formatNumber(targetPips, 1, 1)}) = ${math.formatNumber(beWinRate, 2, 2)}%`,
+          math: `${math.trimDecimalString(stopDistStr)} ÷ (${math.trimDecimalString(stopDistStr)} + ${math.trimDecimalString(targetDistStr)}) = ${math.formatNumber(beWinRate, 2, 2)}%`,
         },
       ],
     };
@@ -134,8 +135,15 @@
       return;
     }
 
+    const { cfg } = res;
     const rPct = res.riskSharePct.toFixed(2);
     const rewPct = (100 - res.riskSharePct).toFixed(2);
+    const stopMoveLabel = cfg.isCrypto
+      ? math.formatMoney(Number(res.stopDistStr), res.inst.quote, { smartDecimals: true })
+      : `${math.formatPips(res.stopPips)} ${cfg.pipNoun}`;
+    const targetMoveLabel = cfg.isCrypto
+      ? math.formatMoney(Number(res.targetDistStr), res.inst.quote, { smartDecimals: true })
+      : `${math.formatPips(res.targetPips)} ${cfg.pipNoun}`;
 
     container.innerHTML = `
       <div class="result-hero">
@@ -166,15 +174,15 @@
         <div class="metric-row">
           <span class="metric-key">Stop distance ${ui.infoTipHtml('Exact gap between entry and stop-loss.')}</span>
           <span class="metric-val-group">
-            <span class="metric-val">${math.formatNumber(res.stopPips, 1, 1)} pips</span>
-            <span class="metric-sub">${ui.escapeHtml(math.trimDecimalString(res.stopDistStr))} in price</span>
+            <span class="metric-val">${ui.escapeHtml(stopMoveLabel)}</span>
+            <span class="metric-sub">${cfg.isCrypto ? `${math.formatPips(res.stopPips)} ticks` : `${ui.escapeHtml(math.trimDecimalString(res.stopDistStr))} in price`}</span>
           </span>
         </div>
         <div class="metric-row">
           <span class="metric-key">Target distance ${ui.infoTipHtml('Exact gap between entry and take-profit.')}</span>
           <span class="metric-val-group">
-            <span class="metric-val">${math.formatNumber(res.targetPips, 1, 1)} pips</span>
-            <span class="metric-sub">${ui.escapeHtml(math.trimDecimalString(res.targetDistStr))} in price</span>
+            <span class="metric-val">${ui.escapeHtml(targetMoveLabel)}</span>
+            <span class="metric-sub">${cfg.isCrypto ? `${math.formatPips(res.targetPips)} ticks` : `${ui.escapeHtml(math.trimDecimalString(res.targetDistStr))} in price`}</span>
           </span>
         </div>
         <div class="metric-row">
@@ -182,8 +190,8 @@
           <span class="metric-val-group"><span class="metric-val">${math.formatNumber(res.beWinRate, 2, 2)}%</span></span>
         </div>
         <div class="metric-row">
-          <span class="metric-key">Pip size</span>
-          <span class="metric-val-group"><span class="metric-val">${res.inst.pipSize}</span></span>
+          <span class="metric-key">${cfg.isIndex ? 'Point size' : (cfg.isCrypto ? 'Tick size' : 'Pip size')}</span>
+          <span class="metric-val-group"><span class="metric-val">${cfg.pipSize}</span></span>
         </div>
       </div>
     `;
@@ -202,20 +210,16 @@
     const handoffBtn = container.querySelector('#rr-send-to-ps');
     if (handoffBtn) {
       handoffBtn.addEventListener('click', () => {
-        if (res.inst.assetClass === 'crypto') {
-          window.TT.calculators['position-size'].applyHandoff({
-            symbol: res.inst.symbol,
-            entryPrice: state.entry,
-            stopPrice: state.stop,
-          });
-        } else {
-          window.TT.calculators['position-size'].applyHandoff({
-            symbol: res.inst.symbol,
-            stopPips: String(Number(res.stopPips.toFixed(1))),
-          });
-        }
+        // Carry EXACT Entry & Stop prices + pip convention directly — zero rounding loss!
+        window.TT.calculators['position-size'].applyHandoff({
+          symbol: res.inst.symbol,
+          entryPrice: state.entry,
+          stopPrice: state.stop,
+          stopPips: math.trimDecimalString(String(res.stopPips)),
+          pipSizeOverride: state.pipSizeOverride || '',
+        });
         window.TT.navigate('position-size');
-        ui.showToast(`Carried ${res.inst.symbol} setup to Position Size Calculator`);
+        ui.showToast(`Carried exact ${res.inst.symbol} setup to Position Size Calculator`);
       });
     }
   }
@@ -232,6 +236,7 @@
   function render(mount) {
     const tool = getActiveTool();
     const inst = getInstrument(state.symbol);
+    const cfg = getEffectiveConfig(inst);
 
     mount.innerHTML = `
       ${ui.renderToolHeader(tool)}
@@ -243,7 +248,7 @@
               <span>${ui.escapeHtml(inst.symbol)}</span>
               ${ui.CHEVRON_SVG}
             </button>
-            ${ui.infoTipHtml(`${inst.name}. Pip size: ${inst.pipSize}.`)}
+            ${ui.infoTipHtml(`${inst.name}. Pip/tick size: ${cfg.pipSize}.`)}
 
             <div class="segmented" role="group" aria-label="Trade direction">
               <button type="button" class="seg-btn${state.direction === 'buy' ? ' is-active is-buy' : ''}" data-dir="buy">Buy (long)</button>
@@ -260,7 +265,7 @@
         <div class="calc-body">
           <div class="input-grid-3">
             <div class="field">
-              <label class="field-label" for="rr-entry">Entry price ${ui.infoTipHtml('Your planned execution price.')}</label>
+              <label class="field-label" for="rr-entry">Entry price (${ui.escapeHtml(inst.quote)})</label>
               <div class="field-box">
                 <input id="rr-entry" class="field-input" type="text" inputmode="decimal" value="${ui.escapeHtml(state.entry)}" />
               </div>
@@ -285,6 +290,20 @@
               </div>
             </div>
           </div>
+
+          ${inst.pipOptions ? `
+            <div class="extra-row">
+              <div class="field">
+                <span class="field-label">Broker pip convention (${ui.escapeHtml(inst.symbol)})</span>
+                <div class="chip-row">
+                  ${inst.pipOptions.map((opt) => {
+                    const active = String(cfg.pipSize) === String(Number(opt.value));
+                    return `<button type="button" class="quick-chip${active ? ' is-active' : ''}" data-rr-pipopt="${ui.escapeHtml(opt.value)}">${ui.escapeHtml(opt.label)} <span style="opacity:.75;font-weight:500;">(${ui.escapeHtml(opt.sub)})</span></button>`;
+                  }).join('')}
+                </div>
+              </div>
+            </div>
+          ` : ''}
 
           <p class="subtle-caption" id="rr-example-note"${state.isExample ? '' : ' hidden'}>Example prices, not live quotes. Type your own levels.</p>
         </div>
@@ -320,13 +339,12 @@
       btn.addEventListener('click', () => {
         const nextDir = btn.getAttribute('data-dir');
         if (nextDir === state.direction) return;
-        // Mirror stop & target distances cleanly around entry when flipping direction
         const entry = math.parseInputNum(state.entry);
         const stopDist = math.exactAbsSub(state.entry, state.stop);
         const targetDist = math.exactAbsSub(state.target, state.entry);
         state.direction = nextDir;
         if (Number.isFinite(entry) && stopDist && targetDist) {
-          const dec = Math.max(inst.priceDecimals, math.countDecimals(state.entry));
+          const dec = Math.max(inst.priceDecimals, math.countDecimals(state.entry), math.countDecimals(state.stop), math.countDecimals(state.target));
           if (nextDir === 'buy') {
             state.stop = Number(math.exactSub(state.entry, stopDist)).toFixed(dec);
             state.target = Number(math.exactAdd(state.entry, targetDist)).toFixed(dec);
@@ -335,6 +353,13 @@
             state.target = Number(math.exactSub(state.entry, targetDist)).toFixed(dec);
           }
         }
+        render(mount);
+      });
+    });
+
+    mount.querySelectorAll('[data-rr-pipopt]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.pipSizeOverride = btn.getAttribute('data-rr-pipopt');
         render(mount);
       });
     });
@@ -350,24 +375,11 @@
       ui.showToast('Risk/Reward Calculator reset');
     });
 
-    mount.querySelector('#rr-entry').addEventListener('input', (e) => {
-      state.entry = e.target.value;
-      state.isExample = false;
-      refresh();
-    });
-
-    mount.querySelector('#rr-stop').addEventListener('input', (e) => {
-      state.stop = e.target.value;
-      state.isExample = false;
-      refresh();
-    });
+    mount.querySelector('#rr-entry').addEventListener('input', (e) => { state.entry = e.target.value; state.isExample = false; refresh(); });
+    mount.querySelector('#rr-stop').addEventListener('input', (e) => { state.stop = e.target.value; state.isExample = false; refresh(); });
 
     const targetEl = mount.querySelector('#rr-target');
-    targetEl.addEventListener('input', (e) => {
-      state.target = e.target.value;
-      state.isExample = false;
-      refresh();
-    });
+    targetEl.addEventListener('input', (e) => { state.target = e.target.value; state.isExample = false; refresh(); });
 
     mount.querySelectorAll('[data-rr-chip]').forEach((chip) => {
       chip.addEventListener('click', () => {
@@ -378,9 +390,7 @@
         const stopDistStr = math.exactAbsSub(state.entry, state.stop);
         const targetGapStr = math.exactMul(stopDistStr, mult);
         const dec = Math.max(inst.priceDecimals, math.countDecimals(state.entry), math.countDecimals(state.stop));
-        const nextTp = state.direction === 'buy'
-          ? math.exactAdd(state.entry, targetGapStr)
-          : math.exactSub(state.entry, targetGapStr);
+        const nextTp = state.direction === 'buy' ? math.exactAdd(state.entry, targetGapStr) : math.exactSub(state.entry, targetGapStr);
         state.target = Number(nextTp).toFixed(dec);
         targetEl.value = state.target;
         refresh();

@@ -1,11 +1,13 @@
 /* ============================================================================
    js/calculators/margin.js — Tool 4: Margin Calculator
+   Unified contract/pip engine across ALL 64 instruments, Crypto coin labels,
+   custom Index point values, and exact base-currency conversion via price.
    ============================================================================ */
 (function () {
   window.TT = window.TT || {};
   window.TT.calculators = window.TT.calculators || {};
 
-  const { math, fx, ui, getInstrument, renderInstrumentIcon } = window.TT;
+  const { math, fx, ui, getInstrument, getPipConfig, renderInstrumentIcon } = window.TT;
 
   const DEFAULT_STATE = {
     symbol: 'EURUSD',
@@ -15,6 +17,8 @@
     price: '1.08500',
     convPrice: '',
     isExamplePrice: true,
+    customPointValEnabled: false,
+    customPointVal: '1',
   };
 
   let state = { ...DEFAULT_STATE };
@@ -23,14 +27,21 @@
     return window.TT.TOOLS.find((t) => t.id === 'margin');
   }
 
+  function getEffectiveConfig(inst) {
+    return getPipConfig(inst, {
+      pointValueOverride: inst.assetClass === 'index' && state.customPointValEnabled ? Number(math.parseInputNum(state.customPointVal)) : undefined,
+    });
+  }
+
   function compute() {
     const inst = getInstrument(state.symbol);
+    const cfg = getEffectiveConfig(inst);
     const lots = math.parseInputNum(state.lots);
     const leverage = math.parseInputNum(state.leverage);
     const price = math.parseInputNum(state.price);
 
     if (!Number.isFinite(lots) || lots <= 0) {
-      return { valid: false, reason: 'Enter a positive lot size.' };
+      return { valid: false, reason: `Enter a positive ${cfg.sizeSingular} size.` };
     }
     if (!Number.isFinite(leverage) || leverage < 1 || leverage > 3000) {
       return { valid: false, reason: 'Leverage must be between 1 and 3,000 (the x in 1 : x).' };
@@ -38,15 +49,19 @@
     if (!Number.isFinite(price) || price <= 0) {
       return { valid: false, reason: 'Enter a positive instrument price.' };
     }
+    if (cfg.isIndex && state.customPointValEnabled && (!Number.isFinite(cfg.unitsPerLot) || cfg.unitsPerLot <= 0)) {
+      return { valid: false, reason: 'Enter a positive broker point value per lot.' };
+    }
 
-    const convSpec = fx.resolveConversion(inst.quote, state.accountCurrency, inst, true);
+    const quoteCur = cfg.isIndex ? 'USD' : inst.quote;
+    const convSpec = fx.resolveConversion(quoteCur, state.accountCurrency, inst, !cfg.isIndex);
     let rate = 1;
     let isExampleConv = false;
-    let convDesc = `1 (${inst.quote} matches ${state.accountCurrency})`;
+    let convDesc = `1 (${quoteCur} matches ${state.accountCurrency})`;
 
     if (convSpec.mode === 'instrument') {
       rate = price;
-      convDesc = `1 ÷ ${state.price} (instrument price converts ${inst.quote} → ${state.accountCurrency})`;
+      convDesc = `1 ÷ ${state.price} (instrument price converts ${quoteCur} → ${state.accountCurrency})`;
     } else if (convSpec.mode === 'external') {
       const typed = math.parseInputNum(state.convPrice);
       if (Number.isFinite(typed) && typed > 0) {
@@ -59,7 +74,7 @@
       convDesc = `${convSpec.op === 'div' ? '1 ÷ ' : ''}${math.formatClean(rate, convSpec.decimals)} (${convSpec.slash})${isExampleConv ? ' (example rate)' : ''}`;
     }
 
-    const positionUnits = lots * inst.unitsPerLot;
+    const positionUnits = lots * cfg.unitsPerLot;
     const positionValueQuote = positionUnits * price;
     const positionValueAccount = fx.applyConversion(positionValueQuote, convSpec, rate);
     const marginRequired = positionValueAccount / leverage;
@@ -69,29 +84,20 @@
     const steps = [
       {
         label: 'Position value (quote currency)',
-        math: `${math.formatNumber(lots, 2, 2)} × ${math.formatNumber(inst.unitsPerLot, 0)} × ${state.price} = ${math.formatNumber(positionValueQuote, 2, 2)} ${inst.quote}`,
+        math: cfg.isIndex
+          ? `${math.formatNumber(lots, 2, 2)} lot × $${math.formatClean(cfg.unitsPerLot, 4)}/pt × ${state.price} = ${math.formatNumber(positionValueQuote, 2, 2)} USD`
+          : `${math.formatClean(lots, 6)} × ${math.formatNumber(cfg.unitsPerLot, 0)} × ${state.price} = ${math.formatNumber(positionValueQuote, 2, 2)} ${quoteCur}`,
       },
-      {
-        label: 'Conversion rate',
-        math: convDesc,
-      },
-      {
-        label: `Position value (${state.accountCurrency})`,
-        math: math.formatMoney(positionValueAccount, state.accountCurrency),
-      },
-      {
-        label: 'Margin rate',
-        math: `1 ÷ ${math.formatClean(leverage, 2)} × 100 = ${math.formatNumber(marginRatePct, 2, 2)}%`,
-      },
-      {
-        label: 'Required margin',
-        math: `${math.formatMoney(positionValueAccount, state.accountCurrency)} ÷ ${math.formatClean(leverage, 2)} = ${math.formatMoney(marginRequired, state.accountCurrency)}`,
-      },
+      { label: 'Conversion rate', math: convDesc },
+      { label: `Position value (${state.accountCurrency})`, math: math.formatMoney(positionValueAccount, state.accountCurrency) },
+      { label: 'Margin rate', math: `1 ÷ ${math.formatClean(leverage, 2)} × 100 = ${math.formatNumber(marginRatePct, 2, 2)}%` },
+      { label: 'Required margin', math: `${math.formatMoney(positionValueAccount, state.accountCurrency)} ÷ ${math.formatClean(leverage, 2)} = ${math.formatMoney(marginRequired, state.accountCurrency, { smartDecimals: true })}` },
     ];
 
     return {
       valid: true,
       inst,
+      cfg,
       lots,
       leverage,
       price,
@@ -124,11 +130,14 @@
       return;
     }
 
+    const { cfg } = res;
     const badges = [];
     if (state.isExamplePrice) badges.push(`<span class="pill-tag pill-amber">Example price</span>`);
     if (res.isExampleConv) badges.push(`<span class="pill-tag pill-amber">Example rate</span>`);
 
-    const lotLabel = res.lots === 1 ? '1.00 lot' : `${math.formatNumber(res.lots, 2, 2)} lots`;
+    const lotLabel = cfg.isCrypto
+      ? `${math.formatClean(res.lots, 6)} ${res.inst.base}`
+      : (res.lots === 1 ? '1.00 lot' : `${math.formatNumber(res.lots, 2, 2)} lots`);
 
     container.innerHTML = `
       <div class="result-hero">
@@ -136,7 +145,7 @@
           <span>Required margin</span>
           ${badges.join('')}
         </div>
-        <div class="result-big">${math.formatMoney(res.marginRequired, state.accountCurrency)}</div>
+        <div class="result-big">${math.formatMoney(res.marginRequired, state.accountCurrency, { smartDecimals: true })}</div>
         <p class="result-caption">${ui.escapeHtml(lotLabel)} of ${ui.escapeHtml(res.inst.symbol)} at 1 : ${math.formatClean(res.leverage, 0)} leverage (${math.formatNumber(res.marginRatePct, 2, 2)}% collateral)</p>
         ${res.isExampleConv ? `<div class="notice-bar notice-amber">Using example rate ${ui.escapeHtml(res.convSpec.slash)} = ${math.formatClean(res.rate, res.convSpec.decimals)}. Enter the live price above for an exact figure.</div>` : ''}
       </div>
@@ -155,8 +164,8 @@
           <span class="metric-val-group"><span class="metric-val">1 : ${math.formatClean(res.leverage, 0)}</span></span>
         </div>
         <div class="metric-row">
-          <span class="metric-key">Contract units</span>
-          <span class="metric-val-group"><span class="metric-val">${math.formatNumber(res.positionUnits, res.inst.assetClass === 'crypto' ? 4 : 0)} ${ui.escapeHtml(res.inst.unitLabel)}</span></span>
+          <span class="metric-key">${cfg.isIndex ? 'Point value / lot' : 'Contract units'}</span>
+          <span class="metric-val-group"><span class="metric-val">${cfg.isIndex ? `$${math.formatClean(cfg.unitsPerLot, 4)} / pt` : `${math.formatNumber(res.positionUnits, cfg.isCrypto ? 6 : 0)} ${ui.escapeHtml(res.inst.unitLabel)}`}</span></span>
         </div>
         <div class="metric-row">
           <span class="metric-key">Conversion factor</span>
@@ -180,7 +189,9 @@
   function render(mount) {
     const tool = getActiveTool();
     const inst = getInstrument(state.symbol);
-    const convSpec = fx.resolveConversion(inst.quote, state.accountCurrency, inst, true);
+    const cfg = getEffectiveConfig(inst);
+    const quoteCur = cfg.isIndex ? 'USD' : inst.quote;
+    const convSpec = fx.resolveConversion(quoteCur, state.accountCurrency, inst, !cfg.isIndex);
 
     mount.innerHTML = `
       ${ui.renderToolHeader(tool)}
@@ -192,7 +203,7 @@
               <span>${ui.escapeHtml(inst.symbol)}</span>
               ${ui.CHEVRON_SVG}
             </button>
-            ${ui.infoTipHtml(`${inst.name}. Units per lot: ${math.formatNumber(inst.unitsPerLot, 0)} ${inst.unitLabel}.`)}
+            ${ui.infoTipHtml(`${inst.name}. Units per ${cfg.sizeSingular}: ${math.formatNumber(cfg.unitsPerLot, 0)} ${inst.unitLabel}.`)}
 
             <button type="button" class="picker-trigger" id="mg-cur-btn" aria-haspopup="listbox" aria-expanded="false">
               <span class="picker-muted-label">Account</span>
@@ -210,10 +221,10 @@
         <div class="calc-body">
           <div class="input-grid-3">
             <div class="field">
-              <label class="field-label" for="mg-lots">Lot size ${ui.infoTipHtml('Position volume in standard lots.')}</label>
+              <label class="field-label" for="mg-lots">${cfg.isCrypto ? 'Coins' : 'Lot size'} ${ui.infoTipHtml(cfg.isCrypto ? `Quantity of ${inst.base}.` : 'Position volume in standard lots.')}</label>
               <div class="field-box">
                 <input id="mg-lots" class="field-input" type="text" inputmode="decimal" value="${ui.escapeHtml(state.lots)}" />
-                <span class="field-suffix">lots</span>
+                <span class="field-suffix">${cfg.isCrypto ? ui.escapeHtml(inst.base) : 'lots'}</span>
               </div>
               <div class="chip-row">
                 ${['0.01', '0.10', '0.50', '1.00'].map((v) => `
@@ -223,7 +234,7 @@
             </div>
 
             <div class="field">
-              <label class="field-label" for="mg-price">Current price ${ui.infoTipHtml('Market entry price used to compute notional position value.')}</label>
+              <label class="field-label" for="mg-price">Current price (${ui.escapeHtml(quoteCur)})</label>
               <div class="field-box">
                 <input id="mg-price" class="field-input" type="text" inputmode="decimal" value="${ui.escapeHtml(state.price)}" />
               </div>
@@ -243,6 +254,27 @@
             </div>
           </div>
 
+          ${cfg.isIndex ? `
+            <div class="extra-row">
+              <label class="toggle-inline">
+                <span class="switch-track${state.customPointValEnabled ? ' is-on' : ''}" role="switch" aria-checked="${state.customPointValEnabled ? 'true' : 'false'}" tabindex="0" id="mg-pv-switch"><span class="switch-thumb"></span></span>
+                <span>Use custom broker point value (default $1 per point per lot)</span>
+              </label>
+              ${state.customPointValEnabled ? `
+                <div class="input-grid-single" style="margin-top:12px;">
+                  <div class="field">
+                    <label class="field-label" for="mg-pv-val">Broker point value per lot (USD)</label>
+                    <div class="field-box">
+                      <span class="field-prefix">$</span>
+                      <input id="mg-pv-val" class="field-input" type="text" inputmode="decimal" value="${ui.escapeHtml(state.customPointVal)}" />
+                      <span class="field-suffix">/ point</span>
+                    </div>
+                  </div>
+                </div>
+              ` : ''}
+            </div>
+          ` : ''}
+
           ${convSpec.mode === 'external' ? `
             <div class="extra-row">
               <div class="input-grid-single">
@@ -251,7 +283,7 @@
                   <div class="field-box">
                     <input id="mg-conv" class="field-input" type="text" inputmode="decimal" value="${ui.escapeHtml(state.convPrice)}" placeholder="${convSpec.estimateRate} (example)" />
                   </div>
-                  <span class="field-hint">Converts ${ui.escapeHtml(inst.quote)} position value into ${ui.escapeHtml(state.accountCurrency)} (${convSpec.op === 'div' ? 'divides by' : 'multiplies by'} ${ui.escapeHtml(convSpec.slash)}).</span>
+                  <span class="field-hint">Converts ${ui.escapeHtml(quoteCur)} position value into ${ui.escapeHtml(state.accountCurrency)} (${convSpec.op === 'div' ? 'divides by' : 'multiplies by'} ${ui.escapeHtml(convSpec.slash)}).</span>
                 </div>
               </div>
             </div>
@@ -326,11 +358,7 @@
       });
     });
 
-    mount.querySelector('#mg-price').addEventListener('input', (e) => {
-      state.price = e.target.value;
-      state.isExamplePrice = false;
-      refresh();
-    });
+    mount.querySelector('#mg-price').addEventListener('input', (e) => { state.price = e.target.value; state.isExamplePrice = false; refresh(); });
 
     const levEl = mount.querySelector('#mg-lev');
     levEl.addEventListener('input', (e) => {
@@ -350,6 +378,15 @@
 
     const convEl = mount.querySelector('#mg-conv');
     if (convEl) convEl.addEventListener('input', (e) => { state.convPrice = e.target.value; refresh(); });
+
+    const pvSwitch = mount.querySelector('#mg-pv-switch');
+    if (pvSwitch) {
+      const togglePv = () => { state.customPointValEnabled = !state.customPointValEnabled; render(mount); };
+      pvSwitch.addEventListener('click', togglePv);
+      pvSwitch.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); togglePv(); } });
+    }
+    const pvVal = mount.querySelector('#mg-pv-val');
+    if (pvVal) pvVal.addEventListener('input', (e) => { state.customPointVal = e.target.value; refresh(); });
 
     refresh();
   }
