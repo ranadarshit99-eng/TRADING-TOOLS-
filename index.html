@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Trading Tools — Risk, Position Sizing &amp; Market Hours Suite</title>
+  <meta name="description" content="Precision 3D dark-mode trading calculators: Position Size, Pip Value, Risk/Reward, Margin, Profit/Loss, Drawdown Recovery, and Live Forex Market Hours." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles/theme.css" />
+  <link rel="stylesheet" href="styles/components.css" />
+</head>
+<body>
+  <!-- Layered 3D ambient backdrop -->
+  <div class="bg-stage" aria-hidden="true">
+    <div class="bg-orb bg-orb-cobalt"></div>
+    <div class="bg-orb bg-orb-indigo"></div>
+    <div class="bg-orb bg-orb-emerald"></div>
+    <div class="bg-grid-plane"></div>
+    <canvas id="bg-particles" class="bg-particles"></canvas>
+  </div>
+
+  <!-- App Shell -->
+  <div class="app-shell">
+    <!-- Top bar shown when inside a specific tool -->
+    <header id="tool-topbar" class="tool-topbar" hidden>
+      <button type="button" id="btn-all-tools" class="nav-pill" aria-label="Back to all tools">
+        <span class="nav-pill-icon" aria-hidden="true">←</span>
+        <span>All tools</span>
+      </button>
+
+      <div class="topbar-right">
+        <div class="switch-tool-wrap" id="switch-tool-wrap">
+          <button type="button" id="btn-switch-tool" class="nav-pill nav-pill-elevated" aria-haspopup="listbox" aria-expanded="false">
+            <span>Switch tool</span>
+            <svg class="chevron-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </button>
+          <div id="switch-tool-menu" class="popover-menu switch-tool-menu" role="listbox" aria-label="Switch trading tool" hidden></div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Dynamic View Container -->
+    <main id="app-view" class="app-view" aria-live="polite"></main>
+
+    <!-- Subtle footer -->
+    <footer class="app-footer">
+      <span>Precision decimal math · No live price feeds · Verify contract specs &amp; fees with your broker before placing orders.</span>
+    </footer>
+  </div>
+
+  <!-- Shared Modal: How It Works -->
+  <div id="docs-modal-backdrop" class="modal-backdrop" hidden>
+    <div id="docs-modal" class="modal-dialog surface-3d" role="dialog" aria-modal="true" aria-labelledby="docs-modal-title">
+      <div class="modal-header">
+        <div class="modal-title-group">
+          <div class="modal-icon-chip" id="docs-modal-icon" aria-hidden="true"></div>
+          <div>
+            <h2 id="docs-modal-title" class="modal-title">How it works</h2>
+            <p id="docs-modal-subtitle" class="modal-subtitle"></p>
+          </div>
+        </div>
+        <button type="button" id="docs-modal-close" class="icon-close-btn" aria-label="Close guide">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+      <div id="docs-modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Shared Popover: Searchable Instrument Picker -->
+  <div id="instrument-popover" class="popover-menu instrument-popover" role="dialog" aria-label="Select instrument" hidden>
+    <div class="picker-search-wrap">
+      <svg class="picker-search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+      <input type="text" id="instrument-search-input" class="picker-search-input" placeholder="Search" autocomplete="off" spellcheck="false" />
+    </div>
+    <div id="instrument-list" class="instrument-list" role="listbox"></div>
+  </div>
+
+  <!-- Shared Popover: Account Currency Picker -->
+  <div id="currency-popover" class="popover-menu currency-popover" role="listbox" aria-label="Select account currency" hidden></div>
+
+  <!-- Shared Popover: Timezone Picker -->
+  <div id="tz-popover" class="popover-menu tz-popover" role="listbox" aria-label="Select display timezone" hidden></div>
+
+  <!-- Floating Tooltip -->
+  <div id="floating-tooltip" class="floating-tooltip" role="tooltip" hidden></div>
+
+  <!-- Subtle Toast -->
+  <div id="toast-bar" class="toast-bar" role="status" aria-live="polite" hidden></div>
+
+  <!-- Classic script tags so app works identically over file:// AND http:// -->
+  <script src="js/math.js"></script>
+  <script src="js/instruments.js"></script>
+  <script src="js/fx.js"></script>
+  <script src="js/tool-docs.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/calculators/position-size.js"></script>
+  <script src="js/calculators/pip-value.js"></script>
+  <script src="js/calculators/risk-reward.js"></script>
+  <script src="js/calculators/margin.js"></script>
+  <script src="js/calculators/profit-loss.js"></script>
+  <script src="js/calculators/drawdown.js"></script>
+  <script src="js/calculators/market-hours.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
