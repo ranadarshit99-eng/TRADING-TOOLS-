@@ -235,7 +235,9 @@
     `;
 
     mount.querySelectorAll('[data-go-tools]').forEach((btn) => {
-      btn.addEventListener('click', () => navigate('tools'));
+      btn.addEventListener('click', () => {
+        ui.playMoneyBlast(btn, () => navigate('tools'));
+      });
     });
 
     const brandBtn = mount.querySelector('#landing-brand-btn');

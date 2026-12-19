@@ -531,9 +531,331 @@
     rafId = requestAnimationFrame(tick);
   }
 
+  // ---- 3D Dollar-Note Money Blaster / Shower Transition ----
+  let billSprites = null;
+  let blasting = false;
+
+  function createBillSprite(isBack) {
+    const bw = 128;
+    const bh = 60;
+    const c = document.createElement('canvas');
+    c.width = bw;
+    c.height = bh;
+    const g = c.getContext('2d');
+
+    // Rounded crisp banknote body with soft depth drop
+    const r = 5;
+    g.beginPath();
+    g.moveTo(r, 1);
+    g.lineTo(bw - r, 1);
+    g.quadraticCurveTo(bw - 1, 1, bw - 1, r);
+    g.lineTo(bw - 1, bh - r);
+    g.quadraticCurveTo(bw - 1, bh - 1, bw - r, bh - 1);
+    g.lineTo(r, bh - 1);
+    g.quadraticCurveTo(1, bh - 1, 1, bh - r);
+    g.lineTo(1, r);
+    g.quadraticCurveTo(1, 1, r, 1);
+    g.closePath();
+
+    const paperGrad = g.createLinearGradient(0, 0, bw, bh);
+    if (isBack) {
+      paperGrad.addColorStop(0, '#14532d');
+      paperGrad.addColorStop(0.5, '#166534');
+      paperGrad.addColorStop(1, '#0f3f24');
+    } else {
+      paperGrad.addColorStop(0, '#22a35a');
+      paperGrad.addColorStop(0.45, '#15803d');
+      paperGrad.addColorStop(1, '#0d532b');
+    }
+    g.fillStyle = paperGrad;
+    g.fill();
+
+    // Subtle crisp pale banknote paper rim
+    g.strokeStyle = isBack ? 'rgba(187, 247, 208, 0.55)' : 'rgba(220, 252, 231, 0.85)';
+    g.lineWidth = 2;
+    g.stroke();
+
+    // Inner engraved frame
+    g.strokeStyle = 'rgba(220, 252, 231, 0.55)';
+    g.lineWidth = 1.2;
+    g.strokeRect(7, 7, bw - 14, bh - 14);
+
+    // Subtle corner diagonal accent lines
+    g.strokeStyle = 'rgba(253, 224, 71, 0.28)';
+    g.lineWidth = 1;
+    g.strokeRect(10, 10, bw - 20, bh - 20);
+
+    // Center oval medallion
+    g.beginPath();
+    g.ellipse(bw / 2, bh / 2, 20, 22, 0, 0, Math.PI * 2);
+    g.fillStyle = isBack ? 'rgba(5, 46, 22, 0.55)' : 'rgba(220, 252, 231, 0.16)';
+    g.fill();
+    g.strokeStyle = 'rgba(220, 252, 231, 0.65)';
+    g.lineWidth = 1.4;
+    g.stroke();
+
+    // Center '$' emblem
+    g.fillStyle = '#fef08a';
+    g.font = '800 26px Inter, system-ui, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText('$', bw / 2, bh / 2 + 1);
+
+    // Corner denominations "100"
+    g.fillStyle = 'rgba(240, 253, 244, 0.92)';
+    g.font = '800 10.5px "JetBrains Mono", ui-monospace, monospace';
+    g.textAlign = 'left';
+    g.fillText('100', 12, 17);
+    g.fillText('100', 12, bh - 16);
+    g.textAlign = 'right';
+    g.fillText('100', bw - 12, 17);
+    g.fillText('100', bw - 12, bh - 16);
+
+    // Gold shimmer stripe (like modern US $100 security ribbon!)
+    const ribbon = g.createLinearGradient(bw * 0.68, 0, bw * 0.74, bh);
+    ribbon.addColorStop(0, 'rgba(253, 224, 71, 0.05)');
+    ribbon.addColorStop(0.5, 'rgba(253, 224, 71, 0.36)');
+    ribbon.addColorStop(1, 'rgba(96, 165, 250, 0.18)');
+    g.fillStyle = ribbon;
+    g.fillRect(bw * 0.67, 2, 7, bh - 4);
+
+    // Tiny subtle Treasury seal dot on left
+    g.beginPath();
+    g.arc(34, bh / 2, 5.5, 0, Math.PI * 2);
+    g.fillStyle = 'rgba(250, 204, 21, 0.35)';
+    g.fill();
+
+    return c;
+  }
+
+  function getBillSprites() {
+    if (!billSprites) {
+      billSprites = { front: createBillSprite(false), back: createBillSprite(true) };
+    }
+    return billSprites;
+  }
+
+  function playMoneyBlast(originEl, onMidpoint) {
+    if (blasting) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      if (onMidpoint) onMidpoint();
+      return;
+    }
+
+    const canvas = document.getElementById('money-blast-canvas');
+    if (!canvas) {
+      if (onMidpoint) onMidpoint();
+      return;
+    }
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      if (onMidpoint) onMidpoint();
+      return;
+    }
+
+    blasting = true;
+    if (originEl) originEl.classList.add('is-blasting');
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    canvas.width = Math.floor(w * dpr);
+    canvas.height = Math.floor(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    canvas.hidden = false;
+
+    let ox = w * 0.5;
+    let oy = h * 0.52;
+    if (originEl && originEl.getBoundingClientRect) {
+      const r = originEl.getBoundingClientRect();
+      ox = r.left + r.width / 2;
+      oy = r.top + r.height / 2;
+    }
+
+    const isMobile = w <= 640;
+    const burstCount = isMobile ? 34 : 54;
+    const showerCount = isMobile ? 34 : 56;
+    const sparkCount = isMobile ? 22 : 34;
+    const sprites = getBillSprites();
+
+    const bills = [];
+    const aimCenterBoostX = (w * 0.5 - ox) * 1.15;
+    // Wave 1: Radial Money Blaster erupting across the viewport from the clicked button
+    for (let i = 0; i < burstCount; i++) {
+      const spread = -Math.PI + Math.random() * Math.PI * 1.15 - 0.07;
+      const speed = (isMobile ? 460 : 620) + Math.random() * (isMobile ? 540 : 880);
+      const depth = 0.62 + Math.random() * 0.72;
+      bills.push({
+        x: ox + (Math.random() - 0.5) * 90,
+        y: oy + (Math.random() - 0.5) * 20,
+        vx: Math.cos(spread) * speed * (0.9 + Math.random() * 0.45) + aimCenterBoostX * (0.25 + Math.random() * 0.9),
+        vy: Math.sin(spread) * speed - (200 + Math.random() * 280),
+        gravity: 620 + Math.random() * 230,
+        drag: 0.968 - Math.random() * 0.014,
+        rot: Math.random() * Math.PI * 2,
+        rotSpeed: (Math.random() - 0.5) * 8.5,
+        flip: Math.random() * Math.PI * 2,
+        flipSpeed: (Math.random() < 0.5 ? -1 : 1) * (5.2 + Math.random() * 5.8),
+        swayPhase: Math.random() * Math.PI * 2,
+        swayAmp: 36 + Math.random() * 58,
+        scale: (isMobile ? 0.58 : 0.72) * depth,
+        delay: Math.random() * 0.08,
+        life: 1.2 + Math.random() * 0.55,
+      });
+    }
+
+    // Wave 2: Full-screen top-down Dollar Note Shower during the page swap
+    for (let i = 0; i < showerCount; i++) {
+      const depth = 0.55 + Math.random() * 0.80;
+      bills.push({
+        x: Math.random() * w,
+        y: -40 - Math.random() * (h * 0.42),
+        vx: (Math.random() - 0.5) * 140,
+        vy: 330 + Math.random() * 380,
+        gravity: 340 + Math.random() * 200,
+        drag: 0.988,
+        rot: Math.random() * Math.PI * 2,
+        rotSpeed: (Math.random() - 0.5) * 5.5,
+        flip: Math.random() * Math.PI * 2,
+        flipSpeed: (Math.random() < 0.5 ? -1 : 1) * (4.0 + Math.random() * 4.8),
+        swayPhase: Math.random() * Math.PI * 2,
+        swayAmp: 44 + Math.random() * 72,
+        scale: (isMobile ? 0.55 : 0.70) * depth,
+        delay: 0.12 + Math.random() * 0.28,
+        life: 1.35 + Math.random() * 0.50,
+      });
+    }
+
+    // Gold & emerald shimmer sparks from the blaster origin
+    const sparks = Array.from({ length: sparkCount }, () => {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 240 + Math.random() * 600;
+      return {
+        x: ox,
+        y: oy,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 90,
+        r: 1.8 + Math.random() * 2.8,
+        color: Math.random() < 0.55 ? '#fde047' : '#34d399',
+        life: 0.48 + Math.random() * 0.36,
+      };
+    });
+
+    const SWAP_AT = 0.42; // Switch view to #/tools right at peak full-screen shower
+    const TOTAL_MAX = 1.9;
+    let swapped = false;
+    let startTs = null;
+    let prevTs = null;
+
+    function frame(ts) {
+      if (startTs === null) { startTs = ts; prevTs = ts; }
+      const elapsed = (ts - startTs) / 1000;
+      const dt = Math.min(0.035, Math.max(0.004, (ts - prevTs) / 1000));
+      prevTs = ts;
+
+      if (!swapped && elapsed >= SWAP_AT) {
+        swapped = true;
+        if (originEl) originEl.classList.remove('is-blasting');
+        if (onMidpoint) onMidpoint();
+      }
+
+      ctx.clearRect(0, 0, w, h);
+
+      // Brief soft emerald/gold flash right as the route transitions under the shower
+      if (elapsed > 0.24 && elapsed < 0.62) {
+        const peak = 1 - Math.abs(elapsed - SWAP_AT) / 0.22;
+        if (peak > 0) {
+          ctx.fillStyle = `rgba(16, 185, 129, ${(peak * 0.14).toFixed(3)})`;
+          ctx.fillRect(0, 0, w, h);
+        }
+      }
+
+      // Expanding tactile shockwave ring from the clicked button
+      if (elapsed < 0.48) {
+        const p = elapsed / 0.48;
+        const radius = 24 + p * Math.min(w, h) * 0.58;
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(ox, oy, radius, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(52, 211, 153, ${((1 - p) * 0.55).toFixed(3)})`;
+        ctx.lineWidth = Math.max(1, (1 - p) * 7);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Gold & emerald sparks
+      for (let i = 0; i < sparks.length; i++) {
+        const s = sparks[i];
+        if (elapsed > s.life) continue;
+        s.vx *= 0.94;
+        s.vy = s.vy * 0.94 + 340 * dt;
+        s.x += s.vx * dt;
+        s.y += s.vy * dt;
+        const a = 1 - elapsed / s.life;
+        ctx.globalAlpha = Math.max(0, a);
+        ctx.fillStyle = s.color;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+
+      // Fluttering 3D $100 dollar bills
+      let alive = 0;
+      for (let i = 0; i < bills.length; i++) {
+        const b = bills[i];
+        const age = elapsed - b.delay;
+        if (age < 0) { alive++; continue; }
+        if (age > b.life) continue;
+        alive++;
+
+        const dragPow = Math.pow(b.drag, dt * 60);
+        b.vx *= dragPow;
+        b.vy = b.vy * dragPow + b.gravity * dt;
+        const sway = Math.sin(age * 4.8 + b.swayPhase) * b.swayAmp;
+        b.x += (b.vx + sway) * dt;
+        b.y += b.vy * dt;
+        b.rot += b.rotSpeed * dt;
+        b.flip += b.flipSpeed * dt;
+
+        const fadeStart = b.life * 0.66;
+        const alpha = age > fadeStart ? Math.max(0, 1 - (age - fadeStart) / (b.life - fadeStart)) : Math.min(1, age * 14);
+        const flipScale = Math.cos(b.flip);
+        const drawScaleY = Math.sign(flipScale || 1) * Math.max(0.12, Math.abs(flipScale));
+        const img = flipScale >= 0 ? sprites.front : sprites.back;
+        const bw = img.width * b.scale;
+        const bh = img.height * b.scale;
+
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.translate(b.x, b.y);
+        ctx.rotate(b.rot);
+        ctx.scale(1, drawScaleY);
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.42)';
+        ctx.shadowBlur = 10;
+        ctx.shadowOffsetY = 4;
+        ctx.drawImage(img, -bw / 2, -bh / 2, bw, bh);
+        ctx.restore();
+      }
+
+      if (alive > 0 && elapsed < TOTAL_MAX) {
+        requestAnimationFrame(frame);
+      } else {
+        ctx.clearRect(0, 0, w, h);
+        canvas.hidden = true;
+        if (!swapped && onMidpoint) onMidpoint();
+        if (originEl) originEl.classList.remove('is-blasting');
+        blasting = false;
+      }
+    }
+
+    requestAnimationFrame(frame);
+  }
+
   window.TT.ui = {
     escapeHtml,
     showToast,
+    playMoneyBlast,
     CHEVRON_SVG,
     RESET_SVG,
     INFO_SVG,
